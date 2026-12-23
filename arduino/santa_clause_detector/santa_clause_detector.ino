@@ -14,6 +14,7 @@
 
 const uint8_t PIN_LED = 8;
 const uint8_t PIN_BUZZER = 10;
+const uint8_t PIN_ONBOARD = LED_BUILTIN;  // D13: mirrors state, no wiring needed
 
 const unsigned long REMIND_MS = 10000;  // beep again while door stays open
 const unsigned long BLINK_MS = 500;     // error blink period
@@ -43,11 +44,13 @@ void applyState(State s) {
   switch (s) {
     case ST_OPEN:
       digitalWrite(PIN_LED, HIGH);
+      digitalWrite(PIN_ONBOARD, HIGH);
       jingle();
       lastBeep = millis();
       break;
     case ST_CLOSED:
       digitalWrite(PIN_LED, LOW);
+      digitalWrite(PIN_ONBOARD, LOW);
       noTone(PIN_BUZZER);
       break;
     case ST_ERROR:
@@ -56,21 +59,28 @@ void applyState(State s) {
       break;
     case ST_UNKNOWN:
       digitalWrite(PIN_LED, LOW);
+      digitalWrite(PIN_ONBOARD, LOW);
       noTone(PIN_BUZZER);
       break;
   }
+  Serial.print(F("state="));
+  Serial.println(s == ST_OPEN ? F("open") : s == ST_CLOSED ? F("closed") :
+                 s == ST_ERROR ? F("error") : F("unknown"));
 }
 
 void setup() {
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
+  pinMode(PIN_ONBOARD, OUTPUT);
   Serial.begin(9600);
 
   // boot signal: LED flashes twice so you know the board is alive
   for (int i = 0; i < 2; i++) {
     digitalWrite(PIN_LED, HIGH);
+    digitalWrite(PIN_ONBOARD, HIGH);
     delay(120);
     digitalWrite(PIN_LED, LOW);
+    digitalWrite(PIN_ONBOARD, LOW);
     delay(120);
   }
   Serial.println(F("santa-detector ready"));
@@ -101,6 +111,7 @@ void loop() {
   if (state == ST_ERROR && now - lastBlink >= BLINK_MS) {
     blinkOn = !blinkOn;
     digitalWrite(PIN_LED, blinkOn);
+    digitalWrite(PIN_ONBOARD, blinkOn);
     lastBlink = now;
   }
 }
