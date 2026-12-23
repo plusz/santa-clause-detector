@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Santa Clause Detector — a pre-Christmas home-automation sprint</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 860px;
+         margin: 2rem auto; padding: 0 1rem; line-height: 1.6; color: #222; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  h3 { font-size: 1rem; }
+  code, pre { background: #f4f4f4; border-radius: 4px; }
+  code { padding: 0 .3em; } pre { padding: .8em; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #ccc; padding: .4em .6em; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  .warn { background: #fff4e5; border-left: 4px solid #e8a33d; padding: .6em 1em; }
+  .ok { background: #eefbea; border-left: 4px solid #4a4; padding: .6em 1em; }
+  .lead { font-size: 1.05rem; }
+  img { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+  figure { margin: 1.5em 0; } figcaption { font-size: .85rem; color: #666; margin-top: .4em; }
+</style>
+</head>
+<body>
+
+<h1>The Santa Clause Detector — a pre-Christmas home-automation sprint</h1>
+
+<p class="lead">The kids cannot wait for Santa. The closer we get to Christmas Eve,
+the more often the question lands at the breakfast table: <i>but how will we know
+he came?</i> Fair point. So instead of counting down the days, we decided to spend
+the time before Wigilia building something together: a sensor that detects the
+moment Santa arrives at night and opens the door.</p>
+
+<p class="lead">The build turned into a proper little family project. A cheap Tuya
+door contact, the Home Assistant instance on our NAS, a tiny Python API, a web
+page with an animated door, and — because no project here is finished until
+hardware blinks — an Arduino UNO with a red LED and a buzzer that plays a jingle
+when the man in red shows up. Four stages, one evening each, all reusable after
+the holidays.</p>
+
+<h2>The plan</h2>
+
+<p>We split the work into four stages:</p>
+
+<ol>
+  <li><b>Pair the Tuya door sensor with Home Assistant</b> — get a
+      <code>binary_sensor</code> entity out of the cloud.</li>
+  <li><b>A small API on the NAS</b> — one process that reads HA state and history
+      and answers simple questions like "is it open?" and "how many times
+      tonight?".</li>
+  <li><b>A website</b> — a door that visibly opens, and the words every kid wants
+      to see: <i>Santa opened the door!</i></li>
+  <li><b>Arduino integration</b> — a UNO with a red LED and a buzzer, so the
+      detection is physical, not just on a screen.</li>
+</ol>
+
+<pre>Tuya door sensor → Tuya cloud → Home Assistant (on the NAS)
+                                  → home-event-sensor-api :8090
+                                    → /api/santa        (JSON, on demand)
+                                    → /api/santa/stream (SSE push)
+                                       → React page (animated door)
+                                       → serial bridge → Arduino UNO
+                                                          → red LED + buzzer</pre>
+
+<h2>Stage 1 — Tuya sensor into Home Assistant</h2>
+
+<p>The sensor is a no-name Tuya contact that we named <b>Santa Clause Detector</b>
+in the Smart Life app. Adding it to Home Assistant was genuinely the easiest
+stage: the Tuya integration found it on its own, and the device surfaced two
+entities — a door binary sensor and a battery sensor:</p>
+
+<pre>binary_sensor.door_sensor_2_door      on = open, off = closed
+sensor.door_sensor_2_battery          100 %</pre>
+
+<div class="warn"><b>Tuya state goes through the cloud.</b> The sensor reports to
+Tuya's servers and the HA integration polls them — that hop can add anything from
+a couple of seconds to a small eternity. For a Santa detector that's fine (he is
+in no hurry), but if you want near-instant reaction, pair the contact over Zigbee
+or use LocalTuya instead of the stock integration.</div>
+
+<h2>Stage 2 — the API on the NAS</h2>
+
+<p>The API is a single stdlib-only Python file —
+<a href="https://github.com/plusz/home-event-sensor-api">home-event-sensor-api</a> —
+that calls the Home Assistant REST API (<code>/api/states/…</code> and
+<code>/api/history/…</code>) with a long-lived token and republishes the result as
+clean JSON. Per sensor it reports the current state, when it changed, last
+open/close, openings today (with debounce for sub-second contact flapping), and
+battery level:</p>
+
+<pre>{
+  "id": "santa-clause-detector",
+  "entity": "binary_sensor.door_sensor_2_door",
+  "state": "closed",
+  "last_open": null,
+  "last_close": "2026-12-23T17:17:00+01:00",
+  "openings_today": 0,
+  "battery": 100.0
+}</pre>
+
+<p>Three decisions made it pleasant to consume:</p>
+
+<ul>
+  <li><b>Push, not just pull.</b> A background watcher refreshes a per-sensor
+      cache every <code>watch_seconds</code> (we run 3 s), and an SSE endpoint —
+      <code>GET /api/santa/stream</code> — emits the payload instantly and then
+      on every change. Web page and Arduino both subscribe to that.</li>
+  <li><b>A resettable counter.</b> <code>events_since: "now"</code> in the config
+      starts the history window at server boot — restarting the API zeroes
+      <code>openings_today</code>. Perfect for re-shooting demo videos, and for
+      starting the count exactly when we go to bed on the 24th.</li>
+  <li><b>A friendly alias.</b> <code>/api/santa</code> is a dedicated route for
+      the santa-clause-detector sensor, next to the generic
+      <code>/api/events/&lt;id&gt;</code>.</li>
+</ul>
+
+<div class="warn"><b>Two gotchas cost us real minutes.</b> First: port 8080 on
+the NAS was already taken by another container, so this API lives on 8090 —
+check before you deploy. Second: a 401 that wasn't the token's fault — the
+<code>.env</code> had the token's <i>name</i> where its <i>value</i> belonged.
+Long-lived tokens start with <code>eyJ</code> and are ~180 chars; a 10-char
+value is a name, not a token.</div>
+
+<h2>Stage 3 — the website</h2>
+
+<p>The page is a small React app (Vite) in the
+<a href="https://github.com/plusz/santa-clause-detector">santa-clause-detector</a>
+repo — a monorepo that also holds the Arduino firmware. It renders a CSS door
+that physically swings open on a <code>rotateY</code> hinge when the sensor
+reports <code>open</code>, reveals a 🎅 behind it, and flips the whole scene into
+a warm red theme with the headline <b>"Santa opened the door!"</b></p>
+
+<p>Underneath the animation the page is just a consumer of the API: an
+<code>EventSource</code> on <code>/api/santa/stream</code> for live push, with a
+5-second <code>fetch()</code> fallback whenever the stream isn't open. The status
+line shows whether it's on live updates or polling — useful when debugging, and
+the kids like watching it tick.</p>
+
+<p>The only extra header the API needed was
+<code>Access-Control-Allow-Origin: *</code> — fine for a LAN-only, read-only,
+unauthenticated service.</p>
+
+<h2>Stage 4 — Arduino UNO joins in</h2>
+
+<p>One constraint shapes this stage: a plain UNO has <b>no network interface</b>.
+Over USB it speaks serial and nothing else. So the integration is a tiny
+bridge on the machine the board is plugged into — a 100-line stdlib Python
+script that subscribes to the same SSE stream and writes one ASCII line per
+state change to <code>/dev/cu.usbmodem*</code> at 9600 baud: <code>open</code>,
+<code>closed</code>, <code>error</code>.</p>
+
+<p>The sketch is equally small — a state machine on three pins:</p>
+
+<table>
+  <tr><th>UNO pin</th><th>Component</th><th>Meaning</th></tr>
+  <tr><td>D8</td><td>red LED via 220 Ω</td><td>door OPEN</td></tr>
+  <tr><td>D10</td><td>passive buzzer to GND</td><td>E5–G5–C6 jingle on open, beep every 10 s while open</td></tr>
+  <tr><td>USB</td><td>serial 9600 + 5 V power</td><td>the whole "network stack"</td></tr>
+</table>
+
+<p>Two implementation details worth remembering if you copy this: opening the
+serial port asserts DTR and <b>resets the UNO</b> — the bridge sleeps ~2 s after
+open so the bootloader finishes, or the first state line vanishes into the void.
+And with stdlib-only Python you don't even need pyserial: <code>stty -f
+/dev/cu.usbmodem* 9600</code> then plain <code>os.open</code>/<code>os.write</code>
+is enough.</p>
+
+<h2>What's left for Christmas Eve</h2>
+
+<ul>
+  <li><b>The chain is honest about its weakest link</b> — the Tuya cloud hop.
+      Everything after HA is now fast: ≤3 s watcher, push to the page and the
+      Arduino. The cloud latency stays, and for this use case that's
+      acceptable.</li>
+  <li><b>The counter starts when we say so</b> — restart the API on the night of
+      the 24th and <code>openings_today</code> becomes "how many times did Santa
+      check on us".</li>
+  <li><b>Every piece is reusable</b> — after the holidays the sensor watches a
+      normal door, the API already speaks JSON and MCP for other consumers, and
+      the Arduino pattern (serial bridge + state lines) works for any HA entity.</li>
+</ul>
+
+<p>The honest summary: each stage was small on its own — the Tuya pairing took
+minutes, the API is one file, the page is one component, the sketch is 100 lines
+— but the magic is in the chain being boring and legible end to end. On
+Christmas morning the kids will get their answer in three formats at once:
+a web page, a red LED, and a number. Whether Santa passes the review of our
+QA department remains to be seen.</p>
+
+<p><i>December 2026 · Tuya contact sensor · Home Assistant on Synology DS218+ ·
+Python stdlib API · React/Vite · Arduino UNO</i></p>
+
+</body>
+</html>
