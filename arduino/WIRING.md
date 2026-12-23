@@ -17,6 +17,27 @@
 | GND | LED cathode + buzzer − | common ground |
 | USB | Mac or NAS | carries 5 V power AND the serial data |
 
+## Breadboard layout
+
+Numbered rows connect 5 holes horizontally (a–e and f–j are two separate
+strips; the center gap splits them). The `+`/`-` rails run along the edges.
+
+```
+UNO GND ── jumper ── blue "−" rail
+
+UNO D8 ── jumper ── row 10 (e.g. a10)
+                    row 10 ── 220 Ω ── row 12
+                    row 12 ── LED anode (long leg)
+                    LED cathode (short leg) ── "−" rail
+
+UNO D10 ── jumper ── buzzer "+"  ;  buzzer "−" ── "−" rail
+```
+
+Example placement: LED straddles the center gap — anode `e15`, cathode
+`f15` (standard LED lead spacing fits one gap exactly). Resistor from the
+anode's row strip (`c15`) to a free row (`a20`), jumper from row 20 to D8,
+jumper from `g15`/`h15` (cathode side) to the `−` rail.
+
 ## LED orientation
 
 The **long leg (anode)** goes to the resistor → pin. The **short leg
