@@ -144,7 +144,7 @@ unauthenticated service.</p>
 
 <p>One constraint shapes this stage: a plain UNO has <b>no network interface</b>.
 Over USB it speaks serial and nothing else. So the integration is a tiny
-bridge on the machine the board is plugged into — a 100-line stdlib Python
+bridge on the machine the board is plugged into — a ~100-line stdlib Python
 script that subscribes to the same SSE stream and writes one ASCII line per
 state change to <code>/dev/cu.usbmodem*</code> at 9600 baud: <code>open</code>,
 <code>closed</code>, <code>error</code>.</p>
@@ -153,10 +153,32 @@ state change to <code>/dev/cu.usbmodem*</code> at 9600 baud: <code>open</code>,
 
 <table>
   <tr><th>UNO pin</th><th>Component</th><th>Meaning</th></tr>
-  <tr><td>D8</td><td>red LED via 220 Ω</td><td>door OPEN</td></tr>
-  <tr><td>D10</td><td>passive buzzer to GND</td><td>E5–G5–C6 jingle on open, beep every 10 s while open</td></tr>
+  <tr><td>D8</td><td>red LED via 220 Ω to GND</td><td>door OPEN</td></tr>
+  <tr><td>D10</td><td>passive buzzer to GND</td><td>E5–G5–C6 jingle on open, reminder beep every 10 s while open</td></tr>
+  <tr><td>D13</td><td>onboard L LED (free)</td><td>mirrors the state — no wiring needed</td></tr>
   <tr><td>USB</td><td>serial 9600 + 5 V power</td><td>the whole "network stack"</td></tr>
 </table>
+
+<table>
+  <tr><th>State from API</th><th>LED</th><th>Buzzer</th></tr>
+  <tr><td><code>open</code></td><td>on</td><td>jingle once + beep every 10 s</td></tr>
+  <tr><td><code>closed</code></td><td>off</td><td>silent</td></tr>
+  <tr><td><code>error</code> (API down)</td><td>blinking</td><td>silent</td></tr>
+</table>
+
+<p>The buzzer deserves one sentence: with a passive piezo the jingle is a real
+three-note melody via <code>tone()</code>; an active buzzer on the same pin just
+beeps. Both work with zero code changes — we soldered nothing, it's all on a
+breadboard.</p>
+
+<div class="ok"><b>Field trick that saved the debugging session:</b> mirror the
+output pin on the onboard <b>L LED (pin 13)</b> and have the sketch echo
+<code>state=open</code> back over serial. That splits "is the board alive and
+receiving?" from "is my breadboard wired right?" in one glance — our real bug
+turned out to be both LED legs in the same 5-hole breadboard strip, i.e. the
+LED shorted by the board itself. When in doubt: resistor leg straight into the
+D8 socket, LED anode on its other end, cathode into a GND socket — bypasses the
+breadboard entirely.</div>
 
 <p>Two implementation details worth remembering if you copy this: opening the
 serial port asserts DTR and <b>resets the UNO</b> — the bridge sleeps ~2 s after
@@ -181,11 +203,13 @@ is enough.</p>
 </ul>
 
 <p>The honest summary: each stage was small on its own — the Tuya pairing took
-minutes, the API is one file, the page is one component, the sketch is 100 lines
-— but the magic is in the chain being boring and legible end to end. On
-Christmas morning the kids will get their answer in three formats at once:
-a web page, a red LED, and a number. Whether Santa passes the review of our
-QA department remains to be seen.</p>
+minutes, the API is one file, the page is one component, the sketch is ~100
+lines — but the magic is in the chain being boring and legible end to end.
+We verified the whole path on the bench: a real door opening turned into
+a jingle and a red LED a few seconds later. On Christmas morning the kids will
+get their answer in three formats at once: a web page, a blinking red diode,
+and a number. Whether Santa passes the review of our QA department remains
+to be seen.</p>
 
 <p><i>December 2026 · Tuya contact sensor · Home Assistant on Synology DS218+ ·
 Python stdlib API · React/Vite · Arduino UNO</i></p>
