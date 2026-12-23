@@ -17,27 +17,47 @@ function App() {
   const [sensor, setSensor] = useState(null);
   const [error, setError] = useState(null);
   const [fetchedAt, setFetchedAt] = useState(null);
+  const [live, setLive] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    const tick = async () => {
+    let es = null;
+
+    const apply = (data) => {
+      if (!alive) return;
+      setSensor(data);
+      setFetchedAt(new Date());
+      setError(data.state === "error" ? data.error : null);
+    };
+
+    const poll = async () => {
       try {
         const res = await fetch(`${API_URL}/api/santa`, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (!alive) return;
-        setSensor(data);
-        setFetchedAt(new Date());
-        setError(data.state === "error" ? data.error : null);
+        apply(await res.json());
       } catch (e) {
         if (alive) setError(e.message);
       }
     };
-    tick();
-    const id = setInterval(tick, POLL_MS);
+
+    try {
+      es = new EventSource(`${API_URL}/api/santa/stream`);
+      es.onopen = () => alive && setLive(true);
+      es.onmessage = (e) => apply(JSON.parse(e.data));
+      es.onerror = () => alive && setLive(false);
+    } catch {
+      es = null;
+    }
+
+    poll();
+    const id = setInterval(() => {
+      if (!es || es.readyState !== EventSource.OPEN) poll();
+    }, POLL_MS);
+
     return () => {
       alive = false;
       clearInterval(id);
+      es?.close();
     };
   }, []);
 
@@ -68,7 +88,7 @@ function App() {
       </p>
 
       <p className="updated">
-        refreshing every {POLL_MS / 1000}s
+        {live ? "live updates" : `refreshing every ${POLL_MS / 1000}s`}
         {fetchedAt &&
           ` · last: ${fetchedAt.toLocaleTimeString("en-GB")}`}
       </p>
