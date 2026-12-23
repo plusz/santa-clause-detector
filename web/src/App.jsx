@@ -6,7 +6,7 @@ const POLL_MS = Number(import.meta.env.VITE_POLL_MS || 10000);
 
 function formatTime(iso) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleTimeString("pl-PL", {
+  return new Date(iso).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -16,6 +16,7 @@ function formatTime(iso) {
 function App() {
   const [sensor, setSensor] = useState(null);
   const [error, setError] = useState(null);
+  const [fetchedAt, setFetchedAt] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -26,6 +27,7 @@ function App() {
         const data = await res.json();
         if (!alive) return;
         setSensor(data);
+        setFetchedAt(new Date());
         setError(data.state === "error" ? data.error : null);
       } catch (e) {
         if (alive) setError(e.message);
@@ -57,29 +59,35 @@ function App() {
 
       <p className={`status ${open ? "status-open" : ""}`}>
         {error
-          ? `Brak połączenia z API (${error})`
+          ? `Cannot reach API (${error})`
           : sensor === null
-            ? "Łączenie…"
+            ? "Connecting…"
             : open
-              ? "Mikołaj otworzył drzwi!"
-              : "Drzwi zamknięte"}
+              ? "Santa opened the door!"
+              : "Door closed"}
+      </p>
+
+      <p className="updated">
+        refreshing every {POLL_MS / 1000}s
+        {fetchedAt &&
+          ` · last: ${fetchedAt.toLocaleTimeString("en-GB")}`}
       </p>
 
       {sensor && !error && (
         <div className="stats">
           <div className="stat">
             <span className="stat-value">{sensor.openings_today}</span>
-            <span className="stat-label">otwarć dziś</span>
+            <span className="stat-label">openings today</span>
           </div>
           <div className="stat">
             <span className="stat-value">{formatTime(sensor.last_open)}</span>
-            <span className="stat-label">ostatnie otwarcie</span>
+            <span className="stat-label">last opened</span>
           </div>
           <div className="stat">
             <span className="stat-value">
               {sensor.battery != null ? `${Math.round(sensor.battery)}%` : "—"}
             </span>
-            <span className="stat-label">bateria</span>
+            <span className="stat-label">battery</span>
           </div>
         </div>
       )}

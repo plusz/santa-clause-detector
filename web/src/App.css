@@ -109,6 +109,12 @@
   }
 }
 
+.updated {
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.5;
+}
+
 .stats {
   display: flex;
   gap: 3rem;
