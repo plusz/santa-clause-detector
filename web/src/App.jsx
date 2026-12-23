@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://192.168.2.43:8090";
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8090";
 const POLL_MS = Number(import.meta.env.VITE_POLL_MS || 10000);
 
 function formatTime(iso) {

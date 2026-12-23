@@ -23,5 +23,5 @@ Environment:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VITE_API_URL` | `http://192.168.2.43:8090` | base URL of home-event-sensor-api |
+| `VITE_API_URL` | `http://127.0.0.1:8090` | base URL of home-event-sensor-api |
 | `VITE_POLL_MS` | `10000` | poll interval for `/api/santa` |
